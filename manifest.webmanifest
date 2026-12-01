@@ -1,0 +1,16 @@
+{
+  "name": "Bricks 66",
+  "short_name": "Bricks 66",
+  "lang": "pt-BR",
+  "description": "Quebre os blocos em um console inspirado no Vale do Silício dos anos 60.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#e9e0cb",
+  "background_color": "#eae0c9",
+  "icons": [
+    { "src": "./icons/bricks-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/bricks-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/bricks-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

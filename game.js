@@ -438,3 +438,11 @@
   resetGame();
   requestAnimationFrame(frame);
 })();
+
+if ((location.protocol === "https:" || location.protocol === "http:") &&
+    window.isSecureContext && "serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js", {
+    scope: "./",
+    updateViaCache: "none",
+  }).catch((error) => console.warn("Não foi possível preparar o jogo para uso offline.", error));
+}
