@@ -316,6 +316,27 @@ kbd {
   padding: 4px;
 }
 
+#touch-extension {
+  display: none;
+}
+
+@media (orientation: portrait) {
+  .in-game {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
+  .in-game .machine { flex: none; }
+
+  .in-game #touch-extension {
+    display: block;
+    flex: auto;
+    touch-action: none;
+  }
+}
+
 .in-game .machine {
   width: min(100%, 1320px);
   padding: 4px;

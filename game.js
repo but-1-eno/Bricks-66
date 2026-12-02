@@ -28,6 +28,8 @@
   ];
 
   const canvas = document.querySelector("#field");
+  const touchExtension = document.querySelector("#touch-extension");
+  const portraitMode = window.matchMedia("(orientation: portrait)");
   const context = canvas.getContext("2d");
   const scoreOutput = document.querySelector("#score");
   const livesOutput = document.querySelector("#lives");
@@ -147,6 +149,7 @@
   function showState(nextState, title, detail, action) {
     const wasInGame = state !== "menu";
     state = nextState;
+    if (!canMovePaddle()) releasePointer();
     const inGame = state !== "menu";
     if (inGame !== wasInGame) {
       document.body.classList.toggle("in-game", inGame);
@@ -183,6 +186,7 @@
   }
 
   function resetBoard() {
+    releasePointer();
     bricks = makeBricks();
     lives = STARTING_LIVES;
     score = 0;
@@ -488,26 +492,50 @@
     setPaddle(x - PADDLE_WIDTH / 2);
   }
 
-  canvas.addEventListener("pointerdown", (event) => {
-    if (!canMovePaddle()) return;
-    if (event.pointerType !== "mouse" && event.isPrimary && activePointer === null) {
-      activePointer = event.pointerId;
-      canvas.setPointerCapture(event.pointerId);
+  function startDrag(event) {
+    if (!canMovePaddle() || activePointer) return;
+
+    const target = event.currentTarget;
+    if (target === touchExtension && (event.pointerType !== "touch" || !portraitMode.matches)) return;
+    if (event.pointerType !== "mouse") {
+      if (!event.isPrimary) return;
+      target.setPointerCapture(event.pointerId);
+      activePointer = { id: event.pointerId, target };
     }
-    if (event.pointerType === "mouse" || event.pointerId === activePointer) moveWithPointer(event);
-  });
-
-  canvas.addEventListener("pointermove", (event) => {
-    if (event.pointerType === "mouse" || event.pointerId === activePointer) moveWithPointer(event);
-  });
-
-  function endDrag(event) {
-    if (event.pointerId === activePointer) activePointer = null;
+    moveWithPointer(event);
   }
 
-  canvas.addEventListener("pointerup", endDrag);
-  canvas.addEventListener("pointercancel", endDrag);
-  canvas.addEventListener("lostpointercapture", endDrag);
+  function ownsPointer(event) {
+    return activePointer?.id === event.pointerId && activePointer?.target === event.currentTarget;
+  }
+
+  function drag(event) {
+    if (ownsPointer(event) || (!activePointer && event.currentTarget === canvas && event.pointerType === "mouse")) {
+      moveWithPointer(event);
+    }
+  }
+
+  function releasePointer() {
+    const capture = activePointer;
+    activePointer = null;
+    if (capture?.target.hasPointerCapture(capture.id)) capture.target.releasePointerCapture(capture.id);
+  }
+
+  function endDrag(event) {
+    if (ownsPointer(event)) releasePointer();
+  }
+
+  for (const target of [canvas, touchExtension]) {
+    target.addEventListener("pointerdown", startDrag);
+    target.addEventListener("pointermove", drag);
+    target.addEventListener("pointerup", endDrag);
+    target.addEventListener("pointercancel", endDrag);
+    target.addEventListener("lostpointercapture", endDrag);
+  }
+
+  portraitMode.addEventListener?.("change", (event) => {
+    if (!event.matches) releasePointer();
+  });
 
   document.addEventListener("keydown", (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
@@ -534,6 +562,7 @@
 
   function suspend() {
     movementKeys.clear();
+    releasePointer();
     pause();
   }
 
