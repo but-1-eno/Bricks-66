@@ -51,16 +51,28 @@
 
       <div class="control-panel">
         <div class="controls" aria-label="Ações da partida">
-          <button id="primary" class="primary" type="button">Lançar bola</button>
-          <button id="restart" class="secondary" type="button">Reiniciar</button>
+          <button id="primary" class="primary" type="button">Jogar</button>
+          <button id="restart" class="secondary" type="button" hidden>Reiniciar</button>
+          <button id="menu" class="secondary" type="button" hidden>Voltar ao menu</button>
         </div>
         <div class="instructions" id="controls-description">
           <h2>Controles</h2>
           <dl>
             <div><dt>Mover</dt><dd><kbd>←</kbd> <kbd>→</kbd> ou <kbd>A</kbd> <kbd>D</kbd></dd></div>
-            <div><dt>Lançar / pausar</dt><dd><kbd>Espaço</kbd></dd></div>
+            <div><dt>Jogar / pausar</dt><dd><kbd>Espaço</kbd></dd></div>
           </dl>
           <p>Também dá para mover a raquete com o mouse ou arrastando na tela.</p>
+        </div>
+        <div class="install-panel" id="install-panel">
+          <button id="install" class="secondary" type="button" aria-controls="install-help" aria-expanded="false">Instalar app</button>
+          <div class="install-help" id="install-help" hidden>
+            <p id="install-address" hidden>Para instalar, abra a versão publicada por HTTPS no navegador.</p>
+            <ul>
+              <li><strong>Android:</strong> abra o menu do navegador e escolha “Instalar app” ou “Adicionar à tela inicial”.</li>
+              <li><strong>iPhone e iPad:</strong> no Safari, toque em “Compartilhar” e em “Adicionar à Tela de Início”.</li>
+              <li><strong>Computador:</strong> procure “Instalar” na barra de endereços ou no menu do navegador.</li>
+            </ul>
+          </div>
         </div>
         <div class="vent" aria-hidden="true"></div>
       </div>

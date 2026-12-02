@@ -16,6 +16,8 @@
   const SEPARATION = 0.025;
   const STARTING_LIVES = 3;
   const POINTS_PER_BRICK = 100;
+  const COUNTDOWN_DURATION = 3000;
+  const WEB_PAGE = location.protocol === "https:" || location.protocol === "http:";
   const PALETTE = [
     ["#7db45c", "#b3d58a", "#537f3e"],
     ["#e5ba5b", "#f5d887", "#a77e39"],
@@ -32,6 +34,11 @@
   const lifeLights = document.querySelectorAll(".life-lights i");
   const primaryButton = document.querySelector("#primary");
   const restartButton = document.querySelector("#restart");
+  const menuButton = document.querySelector("#menu");
+  const installPanel = document.querySelector("#install-panel");
+  const installButton = document.querySelector("#install");
+  const installHelp = document.querySelector("#install-help");
+  const installAddress = document.querySelector("#install-address");
   const screenMessage = document.querySelector("#screen-message");
   const screenTitle = document.querySelector("#screen-title");
   const screenDetail = document.querySelector("#screen-detail");
@@ -52,12 +59,66 @@
   let bricks = [];
   let score = 0;
   let lives = STARTING_LIVES;
-  let state = "ready";
+  let state = "menu";
+  let pausedState = null;
+  let countdownDeadline = 0;
+  let countdownRemaining = 0;
+  let countdownNumber = null;
   let serveDirection = 1;
   let lastFrame = null;
   let accumulated = 0;
   let surfaceWidth = 0;
   let surfaceHeight = 0;
+
+  let installPrompt = null;
+  let appInstalled = false;
+  const standaloneMode = window.matchMedia("(display-mode: standalone)");
+
+  function toggleInstallHelp(visible) {
+    installHelp.hidden = !visible;
+    installButton.setAttribute("aria-expanded", String(visible));
+  }
+
+  function refreshInstallPanel() {
+    const isInstalled = appInstalled || standaloneMode.matches || navigator.standalone === true;
+    if (isInstalled && document.activeElement === installButton) {
+      primaryButton.focus({ preventScroll: true });
+    }
+    installPanel.hidden = isInstalled;
+  }
+
+  installAddress.hidden = WEB_PAGE && window.isSecureContext;
+  refreshInstallPanel();
+  standaloneMode.addEventListener?.("change", refreshInstallPanel);
+
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    installPrompt = event;
+  });
+
+  window.addEventListener("appinstalled", () => {
+    appInstalled = true;
+    installPrompt = null;
+    toggleInstallHelp(false);
+    refreshInstallPanel();
+  });
+
+  installButton.addEventListener("click", async () => {
+    if (state !== "menu" || installPanel.hidden) return;
+    if (!installPrompt) {
+      toggleInstallHelp(installHelp.hidden);
+      return;
+    }
+
+    const prompt = installPrompt;
+    installPrompt = null;
+    toggleInstallHelp(false);
+    try {
+      await prompt.prompt();
+    } catch {
+      if (state === "menu" && !installPanel.hidden) toggleInstallHelp(true);
+    }
+  });
 
   function makeBricks() {
     const columns = 8;
@@ -84,12 +145,23 @@
   }
 
   function showState(nextState, title, detail, action) {
+    const wasInGame = state !== "menu";
     state = nextState;
+    const inGame = state !== "menu";
+    if (inGame !== wasInGame) {
+      document.body.classList.toggle("in-game", inGame);
+      restartButton.hidden = !inGame;
+      menuButton.hidden = !inGame;
+      if (inGame) toggleInstallHelp(false);
+    }
     screenMessage.hidden = nextState === "playing";
+    screenMessage.classList.toggle("countdown", nextState === "countdown");
     screenTitle.textContent = title;
     screenDetail.textContent = detail;
     primaryButton.textContent = action;
-    announcement.textContent = title ? `${title} ${detail}` : "Partida em andamento.";
+    announcement.textContent = nextState === "countdown"
+      ? countdownAnnouncement(title)
+      : title ? `${title} ${detail}` : "Partida em andamento.";
   }
 
   function dockBall() {
@@ -99,33 +171,49 @@
 
   function setPaddle(x) {
     paddle.x = Math.max(0, Math.min(WIDTH - PADDLE_WIDTH, x));
-    if (state === "ready") dockBall();
+    if (state === "ready" || state === "countdown") dockBall();
   }
 
-  function prepareServe(afterLoss) {
+  function placeBall() {
     movementKeys.clear();
     ball.vx = 0;
     ball.vy = 0;
     setPaddle((WIDTH - PADDLE_WIDTH) / 2);
     dockBall();
-
-    const lifeText = lives === 1 ? "1 vida restante." : `${lives} vidas restantes.`;
-    showState(
-      "ready",
-      afterLoss ? "Prepare o próximo lançamento" : "Pronto para jogar?",
-      afterLoss ? lifeText : "Quebre todos os blocos sem deixar a bola cair.",
-      "Lançar bola",
-    );
   }
 
-  function resetGame() {
+  function resetBoard() {
     bricks = makeBricks();
     lives = STARTING_LIVES;
     score = 0;
     serveDirection = 1;
+    pausedState = null;
+    countdownDeadline = 0;
+    countdownRemaining = 0;
     accumulated = 0;
     updateReadouts();
-    prepareServe(false);
+    placeBall();
+  }
+
+  function openMenu() {
+    resetBoard();
+    showState("menu", "Pronto para jogar?", "Quebre todos os blocos sem deixar a bola cair.", "Jogar");
+  }
+
+  function beginCountdown(remaining = COUNTDOWN_DURATION) {
+    countdownDeadline = performance.now() + remaining;
+    countdownNumber = Math.ceil(remaining / 1000);
+    accumulated = 0;
+    showState("countdown", String(countdownNumber), "", "Pausar");
+  }
+
+  function countdownAnnouncement(number) {
+    return `Lançamento em ${number} ${Number(number) === 1 ? "segundo" : "segundos"}.`;
+  }
+
+  function newGame() {
+    resetBoard();
+    beginCountdown();
   }
 
   function serve() {
@@ -138,7 +226,9 @@
   }
 
   function pause() {
-    if (state !== "playing") return;
+    if (state !== "playing" && state !== "countdown") return;
+    pausedState = state;
+    if (state === "countdown") countdownRemaining = Math.max(0, countdownDeadline - performance.now());
     movementKeys.clear();
     accumulated = 0;
     showState("paused", "Partida pausada", "Continue quando estiver pronto.", "Continuar");
@@ -146,19 +236,27 @@
 
   function primaryAction() {
     switch (state) {
-      case "ready":
-        serve();
+      case "menu":
+      case "won":
+      case "lost":
+        newGame();
         break;
+      case "ready":
+        beginCountdown();
+        break;
+      case "countdown":
       case "playing":
         pause();
         break;
       case "paused":
         accumulated = 0;
-        showState("playing", "", "", "Pausar");
-        break;
-      case "won":
-      case "lost":
-        resetGame();
+        if (pausedState === "countdown") {
+          if (countdownRemaining > 0) beginCountdown(countdownRemaining);
+          else serve();
+        } else {
+          showState("playing", "", "", "Pausar");
+        }
+        pausedState = null;
         break;
     }
   }
@@ -167,7 +265,9 @@
     lives -= 1;
     updateReadouts();
     if (lives > 0) {
-      prepareServe(true);
+      placeBall();
+      const lifeText = lives === 1 ? "1 vida restante." : `${lives} vidas restantes.`;
+      showState("ready", "Prepare o próximo lançamento", lifeText, "Lançar bola");
       return;
     }
 
@@ -290,7 +390,7 @@
   }
 
   function update(duration) {
-    if (state !== "ready" && state !== "playing") return;
+    if (!canMovePaddle()) return;
 
     const left = movementKeys.has("ArrowLeft") || movementKeys.has("KeyA");
     const right = movementKeys.has("ArrowRight") || movementKeys.has("KeyD");
@@ -361,12 +461,27 @@
       update(STEP);
     }
 
+    if (state === "countdown") {
+      const nextNumber = Math.ceil((countdownDeadline - time) / 1000);
+      if (nextNumber <= 0) {
+        serve();
+      } else if (nextNumber !== countdownNumber) {
+        countdownNumber = nextNumber;
+        screenTitle.textContent = String(countdownNumber);
+        announcement.textContent = countdownAnnouncement(countdownNumber);
+      }
+    }
+
     draw();
     requestAnimationFrame(frame);
   }
 
+  function canMovePaddle() {
+    return state === "ready" || state === "countdown" || state === "playing";
+  }
+
   function moveWithPointer(event) {
-    if (state !== "ready" && state !== "playing") return;
+    if (!canMovePaddle()) return;
     const bounds = canvas.getBoundingClientRect();
     if (bounds.width <= 0) return;
     const x = (event.clientX - bounds.left) * WIDTH / bounds.width;
@@ -374,6 +489,7 @@
   }
 
   canvas.addEventListener("pointerdown", (event) => {
+    if (!canMovePaddle()) return;
     if (event.pointerType !== "mouse" && event.isPrimary && activePointer === null) {
       activePointer = event.pointerId;
       canvas.setPointerCapture(event.pointerId);
@@ -398,7 +514,7 @@
 
     const { code } = event;
     if (["ArrowLeft", "ArrowRight", "KeyA", "KeyD"].includes(code)) {
-      if (state === "ready" || state === "playing") {
+      if (canMovePaddle()) {
         event.preventDefault();
         movementKeys.add(code);
       }
@@ -408,7 +524,7 @@
     if (code === "Space" && !event.target.closest?.("button")) {
       event.preventDefault();
       if (!event.repeat) primaryAction();
-    } else if (code === "Escape" && state === "playing" && !event.repeat) {
+    } else if (code === "Escape" && (state === "playing" || state === "countdown") && !event.repeat) {
       event.preventDefault();
       pause();
     }
@@ -426,7 +542,11 @@
     if (document.hidden) suspend();
   });
   primaryButton.addEventListener("click", primaryAction);
-  restartButton.addEventListener("click", resetGame);
+  restartButton.addEventListener("click", newGame);
+  menuButton.addEventListener("click", () => {
+    openMenu();
+    primaryButton.focus({ preventScroll: true });
+  });
   new ResizeObserver(([entry]) => {
     surfaceWidth = entry.contentRect.width;
     surfaceHeight = entry.contentRect.height;
@@ -435,7 +555,7 @@
   const initialBounds = canvas.getBoundingClientRect();
   surfaceWidth = initialBounds.width;
   surfaceHeight = initialBounds.height;
-  resetGame();
+  openMenu();
   requestAnimationFrame(frame);
 })();
 

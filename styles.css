@@ -254,6 +254,19 @@ button:active { transform: translateY(1px); }
 
 .instructions dd { margin: 0; white-space: nowrap; }
 
+.install-panel button { width: 100%; }
+
+.install-help {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: .77rem;
+  line-height: 1.4;
+}
+
+.install-help p { margin: 0 0 6px; }
+.install-help ul { margin: 0; padding-inline-start: 1.25em; }
+.install-help li + li { margin-top: 5px; }
+
 kbd {
   padding: 1px 3px;
   border: 1px solid #bbac89;
@@ -297,4 +310,88 @@ kbd {
   .control-panel { gap: 14px; }
   .vent { display: none; }
   .screen-message { inset-block-start: 57%; }
+}
+
+.in-game {
+  padding: 4px;
+}
+
+.in-game .machine {
+  width: min(100%, 1320px);
+  padding: 4px;
+  border-radius: 10px;
+}
+
+.in-game .machine-header,
+.in-game .instructions,
+.in-game .install-panel,
+.in-game .vent {
+  display: none;
+}
+
+.in-game .machine-body {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto;
+  grid-template-areas: "readouts" "play" "controls";
+  gap: 6px;
+}
+
+.in-game .readouts,
+.in-game .controls {
+  width: min(100%, 440px);
+  margin-inline: auto;
+}
+
+.in-game .readouts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.in-game .readout {
+  min-height: 32px;
+  padding-block: 3px;
+}
+
+.in-game .screen-frame {
+  justify-self: center;
+  width: min(100%, calc((100dvh - 116px) * 1.48148));
+  padding: 3px;
+  border-radius: 8px;
+}
+
+.in-game .controls {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.in-game .controls button { padding-inline: 4px; }
+
+.screen-message.countdown .screen-title {
+  font-size: clamp(1.75rem, 6.5vmin, 4.5rem);
+}
+
+@media (orientation: landscape) and (max-height: 700px) {
+  body:not(.in-game) .screen-frame {
+    width: min(100%, calc((100dvh - 148px) * 1.48148));
+    justify-self: end;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 520px) {
+  .in-game .machine-body {
+    width: min(100%, calc((100dvh - 38px) * 1.48148 + 150px));
+    margin-inline: auto;
+    grid-template-columns: minmax(0, 1fr) clamp(94px, 17vw, 144px);
+    grid-template-rows: auto 1fr;
+    grid-template-areas: "play readouts" "play controls";
+  }
+
+  .in-game .screen-frame { width: 100%; }
+
+  .in-game .readouts,
+  .in-game .controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .in-game .readout { flex-wrap: wrap; }
 }
