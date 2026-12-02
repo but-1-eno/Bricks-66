@@ -416,3 +416,62 @@ kbd {
 
   .in-game .readout { flex-wrap: wrap; }
 }
+
+.nickname-panel,
+.ranking {
+  min-width: 0;
+  padding: .85rem;
+  border: 1px solid #ab9c77;
+  border-radius: 5px;
+  background: #f6ecd4;
+}
+
+.nickname-panel form:not([hidden]) { display: grid; gap: .55rem; }
+
+.nickname-panel label,
+.ranking h2 {
+  margin: 0;
+  font: 700 .9rem/1.2 var(--mono);
+}
+
+.nickname-panel input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: .45rem;
+  border: 1px solid #ab9c77;
+  border-radius: 4px;
+  color: var(--ink);
+  background: #fffaed;
+  font: inherit;
+}
+
+.nickname-panel p,
+.ranking p {
+  margin: .4em 0;
+  color: var(--muted);
+  font-size: .875rem;
+  line-height: 1.4;
+}
+
+.nickname-panel p:empty, .ranking p:empty, .ranking ol:empty { display: none; }
+.nickname-panel button { width: 100%; }
+button:disabled { opacity: .68; cursor: wait; }
+
+.ranking { width: min(100%, 440px); margin-inline: auto; }
+.ranking ol { margin: .55rem 0 0; padding-inline-start: 1.75rem; }
+.ranking li { padding: .35rem 0; font: .9rem/1.2 var(--mono); }
+.ranking li + li { border-top: 1px solid #ddcfae; }
+.ranking li span { overflow-wrap: anywhere; }
+.ranking li strong { float: right; margin-left: .5em; }
+.ranking button { width: 100%; margin-top: .65rem; }
+
+@media (orientation: landscape) and (max-height: 520px) {
+  .in-game .ranking { grid-area: ranking; width: 100%; }
+  .in-game .control-panel { display: contents; }
+  .in-game .controls { grid-area: controls; }
+  .game-finished .machine-body {
+    grid-template-rows: auto 1fr auto;
+    grid-template-areas: "play readouts" "play controls" "ranking ranking";
+  }
+}

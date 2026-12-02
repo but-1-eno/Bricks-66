@@ -2,6 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://bricks-66.rafael-bueno-com.chatgpt.site; base-uri 'none'; form-action 'none'; object-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#e9e0cb">
   <meta name="description" content="Destrua a matriz de blocos em um console inspirado nos laboratórios do Vale do Silício dos anos 60.">
@@ -10,7 +11,7 @@
   <link rel="icon" href="./icons/bricks-192.png" type="image/png">
   <link rel="apple-touch-icon" href="./icons/bricks-apple-180.png">
   <link rel="stylesheet" href="./styles.css">
-  <script src="./game.js" defer></script>
+  <script type="module" src="./game.js"></script>
 </head>
 <body>
   <main class="machine" aria-labelledby="game-title">
@@ -50,11 +51,27 @@
       </section>
 
       <div class="control-panel">
+        <div class="nickname-panel" id="nickname-panel">
+          <form id="nickname-form" hidden>
+            <label for="nickname">Nickname</label>
+            <input id="nickname" name="nickname" placeholder="Teu nickname" maxlength="40" required autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="nickname-hint">
+            <p id="nickname-hint">3 a 20 letras, números, hífens ou sublinhados.</p>
+            <button id="nickname-submit" class="primary" type="submit">Confirmar nickname</button>
+          </form>
+          <p id="player-status" role="status">Verificando nickname…</p>
+          <button id="identity-retry" class="secondary" type="button" hidden>Tentar novamente</button>
+        </div>
         <div class="controls" aria-label="Ações da partida">
-          <button id="primary" class="primary" type="button">Jogar</button>
+          <button id="primary" class="primary" type="button" hidden>Jogar</button>
           <button id="restart" class="secondary" type="button" hidden>Reiniciar</button>
           <button id="menu" class="secondary" type="button" hidden>Voltar ao menu</button>
         </div>
+        <section id="ranking" class="ranking" aria-labelledby="ranking-title" hidden>
+          <h2 id="ranking-title">Ranking global · Top 6</h2>
+          <p id="ranking-status" role="status"></p>
+          <ol id="ranking-list"></ol>
+          <button id="ranking-retry" class="secondary" type="button" hidden>Tentar enviar novamente</button>
+        </section>
         <div class="instructions" id="controls-description">
           <h2>Controles</h2>
           <dl>

@@ -1,31 +1,13 @@
-"use strict";
+import {
+  advance, BALL_RADIUS, COUNTDOWN_DURATION, createBoard, dockBall, HEIGHT, launch,
+  paddleSample, PADDLE_HEIGHT, PADDLE_WIDTH, PADDLE_Y, PHYSICS_VERSION, STEP, WIDTH,
+} from "./engine.mjs";
 
 (() => {
-  const WIDTH = 800;
-  const HEIGHT = 540;
-  const PADDLE_WIDTH = 120;
-  const PADDLE_HEIGHT = 13;
-  const PADDLE_Y = HEIGHT - 34;
   const PADDLE_SPEED = 570;
-  const BALL_RADIUS = 7;
-  const START_SPEED = 340;
-  const MAX_SPEED = 610;
-  const MAX_PADDLE_ANGLE = 65 * Math.PI / 180;
-  const STEP = 1 / 120;
-  const EPSILON = 0.000001;
-  const SEPARATION = 0.025;
-  const STARTING_LIVES = 3;
-  const POINTS_PER_BRICK = 100;
-  const COUNTDOWN_DURATION = 3000;
+  const API_BASE = "https://bricks-66.rafael-bueno-com.chatgpt.site/api/";
+  const SESSION_KEY = "bricks66-player-token";
   const WEB_PAGE = location.protocol === "https:" || location.protocol === "http:";
-  const PALETTE = [
-    ["#7db45c", "#b3d58a", "#537f3e"],
-    ["#e5ba5b", "#f5d887", "#a77e39"],
-    ["#df8a52", "#f3b682", "#a65a37"],
-    ["#d37268", "#e99e8f", "#9a4a45"],
-    ["#ad86af", "#d3abcb", "#7c5a81"],
-    ["#71a5b6", "#a0c9d3", "#4e7886"],
-  ];
 
   const canvas = document.querySelector("#field");
   const touchExtension = document.querySelector("#touch-extension");
@@ -45,6 +27,16 @@
   const screenTitle = document.querySelector("#screen-title");
   const screenDetail = document.querySelector("#screen-detail");
   const announcement = document.querySelector("#announcement");
+  const nicknamePanel = document.querySelector("#nickname-panel");
+  const nicknameForm = document.querySelector("#nickname-form");
+  const nicknameInput = document.querySelector("#nickname");
+  const nicknameSubmit = document.querySelector("#nickname-submit");
+  const identityRetry = document.querySelector("#identity-retry");
+  const playerStatus = document.querySelector("#player-status");
+  const ranking = document.querySelector("#ranking");
+  const rankingList = document.querySelector("#ranking-list");
+  const rankingStatus = document.querySelector("#ranking-status");
+  const rankingRetry = document.querySelector("#ranking-retry");
 
   if (!context) {
     screenTitle.textContent = "Canvas indisponível";
@@ -55,18 +47,18 @@
   }
 
   const paddle = { x: 0 };
-  const ball = { x: 0, y: 0, vx: 0, vy: 0 };
   const movementKeys = new Set();
   let activePointer = null;
-  let bricks = [];
-  let score = 0;
-  let lives = STARTING_LIVES;
+  let board = createBoard();
+  let player = null;
+  let playerToken = loadPlayerToken();
+  let match = null;
+  let starting = false;
   let state = "menu";
   let pausedState = null;
   let countdownDeadline = 0;
   let countdownRemaining = 0;
   let countdownNumber = null;
-  let serveDirection = 1;
   let lastFrame = null;
   let accumulated = 0;
   let surfaceWidth = 0;
@@ -122,28 +114,138 @@
     }
   });
 
-  function makeBricks() {
-    const columns = 8;
-    const margin = 40;
-    const gap = 10;
-    const height = 23;
-    const width = (WIDTH - margin * 2 - gap * (columns - 1)) / columns;
-
-    return PALETTE.flatMap((colors, row) => (
-      Array.from({ length: columns }, (_, column) => ({
-        x: margin + column * (width + gap),
-        y: 52 + row * 32,
-        width,
-        height,
-        colors,
-      }))
-    ));
+  function loadPlayerToken() {
+    try {
+      return localStorage.getItem(SESSION_KEY);
+    } catch {
+      return null;
+    }
   }
 
+  function savePlayerToken(token) {
+    playerToken = token;
+    try {
+      if (token) localStorage.setItem(SESSION_KEY, token);
+      else localStorage.removeItem(SESSION_KEY);
+    } catch {
+      // A sessão continua válida enquanto esta página estiver aberta.
+    }
+  }
+
+  async function api(path, body) {
+    const headers = {};
+    if (playerToken && path !== "leaderboard") headers.Authorization = `Bearer ${playerToken}`;
+    const options = {
+      cache: "no-store",
+      credentials: "omit",
+      redirect: "error",
+      headers,
+      signal: AbortSignal.timeout?.(12000),
+    };
+    if (body !== undefined) {
+      options.method = "POST";
+      headers["Content-Type"] = "application/json";
+      options.body = JSON.stringify(body);
+    }
+
+    const response = await fetch(new URL(path, API_BASE), options);
+    const data = await response.json();
+    if (!response.ok) {
+      const error = new Error(data.error || "Não foi possível acessar o ranking.");
+      error.status = response.status;
+      throw error;
+    }
+    return data;
+  }
+
+  function refreshIdentity() {
+    nicknameForm.hidden = Boolean(player);
+    primaryButton.disabled = !player || starting;
+    if (state === "menu") {
+      primaryButton.hidden = !player;
+      playerStatus.textContent = player ? `Jogando como ${player}.` : "";
+    }
+  }
+
+  async function loadIdentity() {
+    nicknameForm.hidden = true;
+    identityRetry.hidden = true;
+    playerStatus.textContent = "Verificando nickname…";
+    try {
+      player = (await api("player")).nickname;
+      if (!player && playerToken) savePlayerToken(null);
+      refreshIdentity();
+    } catch {
+      playerStatus.textContent = "Não foi possível conectar. Verifique tua conexão.";
+      identityRetry.hidden = false;
+    }
+  }
+
+  nicknameForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    nicknameSubmit.disabled = true;
+    playerStatus.textContent = "Verificando nickname…";
+    try {
+      const data = await api("players", { nickname: nicknameInput.value });
+      player = data.nickname;
+      if (data.token) savePlayerToken(data.token);
+      refreshIdentity();
+      primaryButton.focus({ preventScroll: true });
+    } catch (error) {
+      playerStatus.textContent = error.status ? error.message : "Sem conexão com o ranking. Tenta de novo.";
+      nicknameInput.focus();
+    } finally {
+      nicknameSubmit.disabled = false;
+    }
+  });
+  identityRetry.addEventListener("click", loadIdentity);
+
+  function showLeaderboard(entries) {
+    rankingList.replaceChildren();
+    for (const entry of entries) {
+      const item = document.createElement("li");
+      const name = document.createElement("span");
+      const points = document.createElement("strong");
+      name.textContent = entry.nickname;
+      points.textContent = entry.score;
+      item.append(name, points);
+      rankingList.append(item);
+    }
+  }
+
+  async function submitResult() {
+    const finishedMatch = match;
+    if (!finishedMatch || finishedMatch.submitting) return;
+    finishedMatch.submitting = true;
+    rankingRetry.hidden = true;
+    rankingStatus.textContent = "Atualizando o ranking…";
+
+    try {
+      const data = await api(`matches/${finishedMatch.id}/finish`, { serves: finishedMatch.serves });
+      if (match !== finishedMatch) return;
+      showLeaderboard(data.leaderboard);
+      rankingStatus.textContent = data.leaderboard.length ? "" : "Ainda não há pontuações.";
+    } catch (error) {
+      if (match !== finishedMatch) return;
+      rankingStatus.textContent = error.status ? error.message : "Não foi possível registrar a pontuação.";
+      rankingRetry.hidden = Boolean(error.status && error.status < 429);
+      try {
+        const data = await api("leaderboard");
+        if (match === finishedMatch) showLeaderboard(data.leaderboard);
+      } catch {
+        // O botão permite tentar enviar novamente quando a conexão voltar.
+      }
+    } finally {
+      finishedMatch.submitting = false;
+    }
+  }
+
+  rankingRetry.addEventListener("click", submitResult);
+
   function updateReadouts() {
-    scoreOutput.textContent = String(score).padStart(4, "0");
-    livesOutput.textContent = String(lives);
-    lifeLights.forEach((light, index) => light.classList.toggle("spent", index >= lives));
+    scoreOutput.textContent = String(board.score).padStart(4, "0");
+    livesOutput.textContent = String(board.lives);
+    lifeLights.forEach((light, index) => light.classList.toggle("spent", index >= board.lives));
   }
 
   function showState(nextState, title, detail, action) {
@@ -157,6 +259,11 @@
       menuButton.hidden = !inGame;
       if (inGame) toggleInstallHelp(false);
     }
+    nicknamePanel.hidden = inGame;
+    const finished = nextState === "lost" || nextState === "won";
+    ranking.hidden = !finished;
+    document.body.classList.toggle("game-finished", finished);
+    if (inGame) primaryButton.hidden = false;
     screenMessage.hidden = nextState === "playing";
     screenMessage.classList.toggle("countdown", nextState === "countdown");
     screenTitle.textContent = title;
@@ -167,30 +274,20 @@
       : title ? `${title} ${detail}` : "Partida em andamento.";
   }
 
-  function dockBall() {
-    ball.x = paddle.x + PADDLE_WIDTH / 2;
-    ball.y = PADDLE_Y - BALL_RADIUS - 2;
-  }
-
   function setPaddle(x) {
     paddle.x = Math.max(0, Math.min(WIDTH - PADDLE_WIDTH, x));
-    if (state === "ready" || state === "countdown") dockBall();
+    if (state === "ready" || state === "countdown") dockBall(board, paddle.x);
   }
 
   function placeBall() {
     movementKeys.clear();
-    ball.vx = 0;
-    ball.vy = 0;
-    setPaddle((WIDTH - PADDLE_WIDTH) / 2);
-    dockBall();
+    paddle.x = (WIDTH - PADDLE_WIDTH) / 2;
+    dockBall(board, paddle.x);
   }
 
   function resetBoard() {
     releasePointer();
-    bricks = makeBricks();
-    lives = STARTING_LIVES;
-    score = 0;
-    serveDirection = 1;
+    board = createBoard();
     pausedState = null;
     countdownDeadline = 0;
     countdownRemaining = 0;
@@ -200,8 +297,10 @@
   }
 
   function openMenu() {
+    match = null;
     resetBoard();
     showState("menu", "Pronto para jogar?", "Quebre todos os blocos sem deixar a bola cair.", "Jogar");
+    refreshIdentity();
   }
 
   function beginCountdown(remaining = COUNTDOWN_DURATION) {
@@ -215,16 +314,44 @@
     return `Lançamento em ${number} ${Number(number) === 1 ? "segundo" : "segundos"}.`;
   }
 
-  function newGame() {
-    resetBoard();
-    beginCountdown();
+  async function newGame() {
+    if (!player || starting) return;
+    starting = true;
+    playerStatus.textContent = "Preparando a partida…";
+    primaryButton.disabled = true;
+    restartButton.disabled = true;
+    menuButton.disabled = true;
+
+    try {
+      const data = await api("matches", { version: PHYSICS_VERSION });
+      match = { id: data.id, serves: [] };
+      resetBoard();
+      rankingList.replaceChildren();
+      beginCountdown();
+    } catch (error) {
+      const message = error.status ? error.message : "Não foi possível iniciar a partida. Tenta de novo.";
+      playerStatus.textContent = message;
+      if (state !== "menu") {
+        screenDetail.textContent = message;
+        announcement.textContent = message;
+      }
+      if (error.status === 401) {
+        player = null;
+        openMenu();
+        await loadIdentity();
+      }
+    } finally {
+      starting = false;
+      primaryButton.disabled = !player;
+      restartButton.disabled = false;
+      menuButton.disabled = false;
+    }
   }
 
   function serve() {
-    const angle = 22 * Math.PI / 180;
-    ball.vx = Math.sin(angle) * START_SPEED * serveDirection;
-    ball.vy = -Math.cos(angle) * START_SPEED;
-    serveDirection *= -1;
+    const sample = paddleSample(paddle.x);
+    match.serves.push([sample]);
+    launch(board, sample);
     accumulated = 0;
     showState("playing", "", "", "Pausar");
   }
@@ -265,141 +392,33 @@
     }
   }
 
-  function loseLife() {
-    lives -= 1;
-    updateReadouts();
-    if (lives > 0) {
-      placeBall();
-      const lifeText = lives === 1 ? "1 vida restante." : `${lives} vidas restantes.`;
-      showState("ready", "Prepare o próximo lançamento", lifeText, "Lançar bola");
-      return;
-    }
-
-    movementKeys.clear();
-    showState("lost", "Fim de jogo", `${score} pontos. Tente limpar a matriz de novo.`, "Jogar de novo");
-  }
-
-  function strikeBrick(brickIndex) {
-    bricks.splice(brickIndex, 1);
-    score += POINTS_PER_BRICK;
-    updateReadouts();
-    if (bricks.length === 0) {
-      movementKeys.clear();
-      showState("won", "Matriz limpa!", `Todos os blocos destruídos. ${score} pontos.`, "Jogar de novo");
-    }
-  }
-
-  function collisionSpan(position, velocity, minimum, maximum) {
-    if (Math.abs(velocity) < EPSILON) {
-      if (position < minimum || position > maximum) return null;
-      return { entry: -Infinity, exit: Infinity };
-    }
-
-    const first = (minimum - position) / velocity;
-    const second = (maximum - position) / velocity;
-    return { entry: Math.min(first, second), exit: Math.max(first, second) };
-  }
-
-  function brickImpact(brick, index, duration) {
-    // A ray from the ball's center against each brick expanded by the ball radius.
-    const x = collisionSpan(ball.x, ball.vx, brick.x - BALL_RADIUS, brick.x + brick.width + BALL_RADIUS);
-    const y = collisionSpan(ball.y, ball.vy, brick.y - BALL_RADIUS, brick.y + brick.height + BALL_RADIUS);
-
-    if (!x || !y) return null;
-
-    const entry = Math.max(x.entry, y.entry);
-    const exit = Math.min(x.exit, y.exit);
-    if (entry < -EPSILON || entry > duration || entry > exit) return null;
-
-    return {
-      kind: "brick",
-      index,
-      time: Math.max(0, entry),
-      nx: x.entry >= y.entry - EPSILON ? -Math.sign(ball.vx) : 0,
-      ny: y.entry >= x.entry - EPSILON ? -Math.sign(ball.vy) : 0,
-    };
-  }
-
-  function firstImpact(duration) {
-    let nearest = null;
-
-    function consider(impact) {
-      if (!impact || impact.time < -EPSILON || impact.time > duration) return;
-      if (!nearest || impact.time < nearest.time - EPSILON) {
-        nearest = { ...impact, time: Math.max(0, impact.time) };
-      }
-    }
-
-    if (ball.vx < 0) {
-      consider({ kind: "wall", time: (BALL_RADIUS - ball.x) / ball.vx, nx: 1, ny: 0 });
-    } else if (ball.vx > 0) {
-      consider({ kind: "wall", time: (WIDTH - BALL_RADIUS - ball.x) / ball.vx, nx: -1, ny: 0 });
-    }
-
-    if (ball.vy < 0) {
-      consider({ kind: "wall", time: (BALL_RADIUS - ball.y) / ball.vy, nx: 0, ny: 1 });
-    } else if (ball.vy > 0) {
-      const time = (PADDLE_Y - BALL_RADIUS - ball.y) / ball.vy;
-      const impactX = ball.x + ball.vx * time;
-      if (impactX >= paddle.x - BALL_RADIUS && impactX <= paddle.x + PADDLE_WIDTH + BALL_RADIUS) {
-        consider({ kind: "paddle", time, nx: 0, ny: -1 });
-      }
-
-      consider({ kind: "drain", time: (HEIGHT + BALL_RADIUS - ball.y) / ball.vy });
-    }
-
-    bricks.forEach((brick, index) => consider(brickImpact(brick, index, duration)));
-    return nearest;
-  }
-
-  function reboundFromPaddle() {
-    const offset = (ball.x - paddle.x - PADDLE_WIDTH / 2) / (PADDLE_WIDTH / 2);
-    const angle = Math.max(-1, Math.min(1, offset)) * MAX_PADDLE_ANGLE;
-    const speed = Math.min(MAX_SPEED, Math.hypot(ball.vx, ball.vy) + 17);
-    ball.vx = Math.sin(angle) * speed;
-    ball.vy = -Math.cos(angle) * speed;
-  }
-
-  function moveBall(duration) {
-    let remaining = duration;
-
-    for (let contacts = 0; contacts < 6 && remaining > EPSILON; contacts += 1) {
-      const impact = firstImpact(remaining);
-      const travel = impact ? impact.time : remaining;
-      ball.x += ball.vx * travel;
-      ball.y += ball.vy * travel;
-      remaining -= travel;
-      if (!impact) return;
-
-      if (impact.kind === "drain") {
-        loseLife();
-        return;
-      }
-
-      if (impact.kind === "paddle") {
-        reboundFromPaddle();
-      } else {
-        if (impact.nx) ball.vx *= -1;
-        if (impact.ny) ball.vy *= -1;
-      }
-
-      ball.x += impact.nx * SEPARATION;
-      ball.y += impact.ny * SEPARATION;
-
-      if (impact.kind === "brick") {
-        strikeBrick(impact.index);
-        if (state === "won") return;
-      }
-    }
-  }
-
   function update(duration) {
     if (!canMovePaddle()) return;
 
     const left = movementKeys.has("ArrowLeft") || movementKeys.has("KeyA");
     const right = movementKeys.has("ArrowRight") || movementKeys.has("KeyD");
     if (left !== right) setPaddle(paddle.x + (right ? 1 : -1) * PADDLE_SPEED * duration);
-    if (state === "playing") moveBall(duration);
+    if (state !== "playing") return;
+
+    const oldScore = board.score;
+    advance(board, duration, () => {
+      const sample = paddleSample(paddle.x);
+      match.serves.at(-1).push(sample);
+      return sample;
+    });
+    if (board.score !== oldScore || board.outcome !== "playing") updateReadouts();
+
+    if (board.outcome === "ready") {
+      placeBall();
+      const lifeText = board.lives === 1 ? "1 vida restante." : `${board.lives} vidas restantes.`;
+      showState("ready", "Prepare o próximo lançamento", lifeText, "Lançar bola");
+    } else if (board.outcome === "lost" || board.outcome === "won") {
+      movementKeys.clear();
+      const won = board.outcome === "won";
+      const title = won ? "Matriz limpa!" : "Fim de jogo";
+      showState(board.outcome, title, `${board.score} pontos.`, "Jogar de novo");
+      void submitResult();
+    }
   }
 
   function setSurfaceSize() {
@@ -429,7 +448,7 @@
     context.fillRect(19, 25, 5, 5);
     context.fillRect(WIDTH - 24, 25, 5, 5);
 
-    for (const brick of bricks) {
+    for (const brick of board.bricks) {
       const { x, y, width, height, colors: [base, top, bottom] } = brick;
       context.fillStyle = "#161e19";
       context.fillRect(x + 2, y + 3, width, height);
@@ -451,7 +470,7 @@
     if (state === "lost") return;
     context.fillStyle = "#fff1cd";
     context.beginPath();
-    context.arc(ball.x, ball.y, BALL_RADIUS, 0, Math.PI * 2);
+    context.arc(board.ball.x, board.ball.y, BALL_RADIUS, 0, Math.PI * 2);
     context.fill();
   }
 
@@ -538,7 +557,8 @@
   });
 
   document.addEventListener("keydown", (event) => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing ||
+        event.target.closest?.("input")) return;
 
     const { code } = event;
     if (["ArrowLeft", "ArrowRight", "KeyA", "KeyD"].includes(code)) {
@@ -585,6 +605,7 @@
   surfaceWidth = initialBounds.width;
   surfaceHeight = initialBounds.height;
   openMenu();
+  void loadIdentity();
   requestAnimationFrame(frame);
 })();
 

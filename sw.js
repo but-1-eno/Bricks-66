@@ -3,12 +3,13 @@
 const scope = new URL(self.registration.scope);
 const cachePrefix = `bricks66:${encodeURIComponent(scope.href)}:`;
 // Increment this version when any file in the app shell changes.
-const cacheName = `${cachePrefix}v3`;
+const cacheName = `${cachePrefix}v5`;
 const indexURL = new URL("index.html", scope).href;
 const shellURLs = new Set([
   "index.html",
   "styles.css",
   "game.js",
+  "engine.mjs",
   "manifest.webmanifest",
   "icons/bricks-192.png",
   "icons/bricks-512.png",
@@ -18,7 +19,7 @@ const shellURLs = new Set([
 
 self.addEventListener("install", (event) => {
   const requests = Array.from(shellURLs, (url) => new Request(url, { cache: "reload" }));
-  event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll(requests)));
+  event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll(requests)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {
