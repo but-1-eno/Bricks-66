@@ -3,13 +3,15 @@
 const scope = new URL(self.registration.scope);
 const cachePrefix = `bricks66:${encodeURIComponent(scope.href)}:`;
 // Increment this version when any file in the app shell changes.
-const cacheName = `${cachePrefix}v6`;
+const cacheName = `${cachePrefix}v7`;
 const indexURL = new URL("index.html", scope).href;
 const shellURLs = new Set([
   "index.html",
   "styles.css",
   "game.js",
   "engine.mjs",
+  "telemetry-client.mjs",
+  "telemetry-schema.mjs",
   "manifest.webmanifest",
   "icons/bricks-192.png",
   "icons/bricks-512.png",

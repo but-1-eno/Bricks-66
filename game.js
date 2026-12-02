@@ -2,6 +2,7 @@ import {
   advance, BALL_RADIUS, COUNTDOWN_DURATION, createBoard, dockBall, HEIGHT, launch,
   paddleSample, PADDLE_HEIGHT, PADDLE_WIDTH, PADDLE_Y, PHYSICS_VERSION, STEP, WIDTH,
 } from "./engine.mjs";
+import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./telemetry-client.mjs";
 
 (() => {
   const PADDLE_SPEED = 570;
@@ -41,6 +42,14 @@ import {
   const menuRankingStatus = document.querySelector("#menu-ranking-status");
   const menuRankingList = document.querySelector("#menu-ranking-list");
   const menuRankingRetry = document.querySelector("#menu-ranking-retry");
+  const metricsPanel = document.querySelector("#metrics-panel");
+  const metricsOptIn = document.querySelector("#metrics-opt-in");
+  const metricsEndpoint = telemetryEndpoint(
+    document.querySelector('meta[name="bricks66-telemetry-endpoint"]')?.content,
+    location.href,
+    new URL(API_BASE).origin,
+  );
+  const telemetry = createTelemetry({ endpoint: metricsEndpoint });
 
   if (!context) {
     screenTitle.textContent = "Canvas indisponível";
@@ -59,6 +68,7 @@ import {
   let match = null;
   let starting = false;
   let state = "menu";
+  let resultScoreDisplayed = false;
   let menuRankingRequest = 0;
   let pausedState = null;
   let countdownDeadline = 0;
@@ -72,6 +82,37 @@ import {
   let installPrompt = null;
   let appInstalled = false;
   const standaloneMode = window.matchMedia("(display-mode: standalone)");
+
+  if (metricsEndpoint) {
+    let optedIn = false;
+    try {
+      optedIn = localStorage.getItem(TELEMETRY_PREFERENCE) === "yes";
+    } catch {
+      // A escolha continua editável durante esta visita.
+    }
+    metricsPanel.hidden = false;
+    metricsOptIn.checked = optedIn;
+    telemetry.setEnabled(optedIn);
+
+    metricsOptIn.addEventListener("change", () => {
+      telemetry.setEnabled(metricsOptIn.checked);
+      try {
+        if (metricsOptIn.checked) localStorage.setItem(TELEMETRY_PREFERENCE, "yes");
+        else localStorage.removeItem(TELEMETRY_PREFERENCE);
+      } catch {
+        // Nenhuma observação é guardada para outra visita.
+      }
+    });
+    window.addEventListener("storage", (event) => {
+      if (event.key !== TELEMETRY_PREFERENCE && event.key !== null) return;
+      metricsOptIn.checked = event.newValue === "yes";
+      telemetry.setEnabled(metricsOptIn.checked);
+    });
+    window.addEventListener("pagehide", () => telemetry.setEnabled(false));
+    window.addEventListener("pageshow", (event) => {
+      if (event.persisted) telemetry.setEnabled(metricsOptIn.checked);
+    });
+  }
 
   function toggleInstallHelp(visible) {
     installHelp.hidden = !visible;
@@ -274,6 +315,8 @@ import {
   }
 
   function showState(nextState, title, detail, action) {
+    if (nextState !== "playing") telemetry.stopPlay();
+    if (nextState !== "lost" && nextState !== "won") telemetry.resultVisibility(false);
     const wasInGame = state !== "menu";
     state = nextState;
     if (!canMovePaddle()) releasePointer();
@@ -287,6 +330,7 @@ import {
     nicknamePanel.hidden = inGame;
     menuRanking.hidden = inGame;
     const finished = nextState === "lost" || nextState === "won";
+    resultScoreDisplayed = finished;
     ranking.hidden = !finished;
     document.body.classList.toggle("game-finished", finished);
     if (inGame) primaryButton.hidden = false;
@@ -324,6 +368,7 @@ import {
 
   function openMenu() {
     match = null;
+    telemetry.discardMatch();
     resetBoard();
     showState("menu", "Pronto para jogar?", "Quebre todos os blocos sem deixar a bola cair.", "Jogar");
     refreshIdentity();
@@ -341,8 +386,9 @@ import {
     return `Lançamento em ${number} ${Number(number) === 1 ? "segundo" : "segundos"}.`;
   }
 
-  async function newGame() {
+  async function newGame(resultAction) {
     if (!player || starting) return;
+    if (resultAction) recordResultAction(resultAction);
     starting = true;
     playerStatus.textContent = "Preparando a partida…";
     primaryButton.disabled = true;
@@ -351,14 +397,20 @@ import {
 
     try {
       const data = await api("matches", { version: PHYSICS_VERSION });
+      if (state !== "menu" && state !== "won" && state !== "lost") {
+        telemetry.finish("abandoned");
+      }
       match = { id: data.id, serves: [] };
       resetBoard();
       rankingList.replaceChildren();
       beginCountdown();
+      telemetry.startMatch();
     } catch (error) {
       const message = error.status ? error.message : "Não foi possível iniciar a partida. Tenta de novo.";
       playerStatus.textContent = message;
       if (state !== "menu") {
+        if (resultScoreDisplayed) telemetry.resultVisibility(false);
+        resultScoreDisplayed = false;
         screenDetail.textContent = message;
         announcement.textContent = message;
       }
@@ -381,6 +433,7 @@ import {
     launch(board, sample);
     accumulated = 0;
     showState("playing", "", "", "Pausar");
+    if (!document.hidden && document.hasFocus()) telemetry.play();
   }
 
   function pause() {
@@ -395,9 +448,11 @@ import {
   function primaryAction() {
     switch (state) {
       case "menu":
+        newGame();
+        break;
       case "won":
       case "lost":
-        newGame();
+        newGame("replay");
         break;
       case "ready":
         beginCountdown();
@@ -413,6 +468,7 @@ import {
           else serve();
         } else {
           showState("playing", "", "", "Pausar");
+          if (!document.hidden && document.hasFocus()) telemetry.play();
         }
         pausedState = null;
         break;
@@ -443,6 +499,7 @@ import {
       movementKeys.clear();
       const won = board.outcome === "won";
       const title = won ? "Matriz limpa!" : "Fim de jogo";
+      telemetry.finish(board.outcome, board.score);
       showState(board.outcome, title, `${board.score} pontos.`, "Jogar de novo");
       void submitResult();
     }
@@ -523,7 +580,30 @@ import {
     }
 
     draw();
+    updateResultVisibility();
     requestAnimationFrame(frame);
+  }
+
+  function resultVisibility() {
+    const foreground = !document.hidden && document.hasFocus();
+    const bounds = screenDetail.getBoundingClientRect();
+    const inViewport = bounds.width > 0 && bounds.height > 0 &&
+      bounds.bottom > 0 && bounds.right > 0 &&
+      bounds.top < window.innerHeight && bounds.left < window.innerWidth;
+    return { visible: resultScoreDisplayed && foreground && inViewport, hidden: !foreground };
+  }
+
+  function updateResultVisibility() {
+    if (!telemetry.pendingResult()) return;
+    const { visible, hidden } = resultVisibility();
+    telemetry.resultVisibility(visible, hidden);
+  }
+
+  function recordResultAction(action) {
+    if (!telemetry.pendingResult()) return;
+    const { visible, hidden } = resultVisibility();
+    if (visible) telemetry.resultAction(action);
+    else telemetry.resultVisibility(false, hidden);
   }
 
   function canMovePaddle() {
@@ -535,7 +615,9 @@ import {
     const bounds = canvas.getBoundingClientRect();
     if (bounds.width <= 0) return;
     const x = (event.clientX - bounds.left) * WIDTH / bounds.width;
+    const previousX = paddle.x;
     setPaddle(x - PADDLE_WIDTH / 2);
+    if (event.isTrusted && state === "playing" && paddle.x !== previousX) telemetry.firstCommand();
   }
 
   function startDrag(event) {
@@ -591,6 +673,9 @@ import {
     if (["ArrowLeft", "ArrowRight", "KeyA", "KeyD"].includes(code)) {
       if (canMovePaddle()) {
         event.preventDefault();
+        if (event.isTrusted && state === "playing" && !event.repeat && !movementKeys.has(code)) {
+          telemetry.firstCommand();
+        }
         movementKeys.add(code);
       }
       return;
@@ -610,6 +695,7 @@ import {
   function suspend() {
     movementKeys.clear();
     releasePointer();
+    telemetry.resultVisibility(false, true);
     pause();
   }
 
@@ -618,8 +704,11 @@ import {
     if (document.hidden) suspend();
   });
   primaryButton.addEventListener("click", primaryAction);
-  restartButton.addEventListener("click", newGame);
+  restartButton.addEventListener("click", () => newGame("restart"));
   menuButton.addEventListener("click", () => {
+    recordResultAction("menu");
+    telemetry.resultVisibility(false);
+    if (state !== "menu" && state !== "won" && state !== "lost") telemetry.finish("abandoned");
     openMenu();
     primaryButton.focus({ preventScroll: true });
   });

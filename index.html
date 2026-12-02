@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#e9e0cb">
   <meta name="description" content="Destrua a matriz de blocos em um console inspirado nos laboratórios do Vale do Silício dos anos 60.">
+  <meta name="bricks66-telemetry-endpoint" content="">
   <title>Bricks 66</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/bricks-192.png" type="image/png">
@@ -90,6 +91,10 @@
               <li><strong>Computador:</strong> procure “Instalar” na barra de endereços ou no menu do navegador.</li>
             </ul>
           </div>
+        </div>
+        <div class="metrics-panel" id="metrics-panel" hidden>
+          <label><input id="metrics-opt-in" type="checkbox" autocomplete="off" aria-describedby="metrics-description"> Compartilhar métricas do jogo</label>
+          <p id="metrics-description">Opcional. Envia faixas de duração, pontuação ou ações sem nickname para melhorar o jogo. Tu podes desativar a qualquer momento no menu.</p>
         </div>
         <div class="vent" aria-hidden="true"></div>
       </div>
