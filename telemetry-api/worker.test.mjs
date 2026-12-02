@@ -1,9 +1,8 @@
-import { readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHandler } from './worker.mjs';
 import { METRIC_BUCKETS } from './telemetry-schema.mjs';
+import { createTestDatabase } from './sqlite-fixture.mjs';
 
 const origin = 'https://game.example';
 const root = 'https://metrics.example';
@@ -13,30 +12,14 @@ const metric = 'desfecho';
 const [first, second] = METRIC_BUCKETS[metric];
 
 function fixture() {
-  const sqlite = new DatabaseSync(':memory:');
-  sqlite.exec(readFileSync(new URL('./drizzle/0000_weekly_counters.sql', import.meta.url), 'utf8'));
+  const { sqlite, binding } = createTestDatabase();
   return {
     sqlite,
     env: {
       TELEMETRY_INGEST_ENABLED: 'true',
       TELEMETRY_ALLOWED_ORIGIN: origin,
       TELEMETRY_READ_TOKEN: 'test-token',
-      DB: {
-        prepare(sql) {
-          return {
-            bind(...values) {
-              return {
-                async run() {
-                  return { meta: { changes: sqlite.prepare(sql).run(...values).changes } };
-                },
-                async all() {
-                  return { results: sqlite.prepare(sql).all(...values) };
-                },
-              };
-            },
-          };
-        },
-      },
+      DB: binding,
     },
   };
 }
