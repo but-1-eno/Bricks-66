@@ -37,6 +37,10 @@ import {
   const rankingList = document.querySelector("#ranking-list");
   const rankingStatus = document.querySelector("#ranking-status");
   const rankingRetry = document.querySelector("#ranking-retry");
+  const menuRanking = document.querySelector("#menu-ranking");
+  const menuRankingStatus = document.querySelector("#menu-ranking-status");
+  const menuRankingList = document.querySelector("#menu-ranking-list");
+  const menuRankingRetry = document.querySelector("#menu-ranking-retry");
 
   if (!context) {
     screenTitle.textContent = "Canvas indisponível";
@@ -55,6 +59,7 @@ import {
   let match = null;
   let starting = false;
   let state = "menu";
+  let menuRankingRequest = 0;
   let pausedState = null;
   let countdownDeadline = 0;
   let countdownRemaining = 0;
@@ -200,8 +205,8 @@ import {
   });
   identityRetry.addEventListener("click", loadIdentity);
 
-  function showLeaderboard(entries) {
-    rankingList.replaceChildren();
+  function showLeaderboard(list, entries) {
+    list.replaceChildren();
     for (const entry of entries) {
       const item = document.createElement("li");
       const name = document.createElement("span");
@@ -209,9 +214,28 @@ import {
       name.textContent = entry.nickname;
       points.textContent = entry.score;
       item.append(name, points);
-      rankingList.append(item);
+      list.append(item);
     }
   }
+
+  async function loadMenuLeaderboard() {
+    const requestId = ++menuRankingRequest;
+    menuRankingRetry.hidden = true;
+    menuRankingStatus.textContent = "Carregando o ranking…";
+    try {
+      const { leaderboard } = await api("leaderboard");
+      if (requestId !== menuRankingRequest || state !== "menu") return;
+      showLeaderboard(menuRankingList, leaderboard);
+      menuRankingStatus.textContent = leaderboard.length ? "" : "Ainda não há pontuações.";
+    } catch {
+      if (requestId !== menuRankingRequest || state !== "menu") return;
+      menuRankingList.replaceChildren();
+      menuRankingStatus.textContent = "Não foi possível carregar o ranking.";
+      menuRankingRetry.hidden = false;
+    }
+  }
+
+  menuRankingRetry.addEventListener("click", loadMenuLeaderboard);
 
   async function submitResult() {
     const finishedMatch = match;
@@ -222,8 +246,9 @@ import {
 
     try {
       const data = await api(`matches/${finishedMatch.id}/finish`, { serves: finishedMatch.serves });
+      if (state === "menu") void loadMenuLeaderboard();
       if (match !== finishedMatch) return;
-      showLeaderboard(data.leaderboard);
+      showLeaderboard(rankingList, data.leaderboard);
       rankingStatus.textContent = data.leaderboard.length ? "" : "Ainda não há pontuações.";
     } catch (error) {
       if (match !== finishedMatch) return;
@@ -231,7 +256,7 @@ import {
       rankingRetry.hidden = Boolean(error.status && error.status < 429);
       try {
         const data = await api("leaderboard");
-        if (match === finishedMatch) showLeaderboard(data.leaderboard);
+        if (match === finishedMatch) showLeaderboard(rankingList, data.leaderboard);
       } catch {
         // O botão permite tentar enviar novamente quando a conexão voltar.
       }
@@ -260,6 +285,7 @@ import {
       if (inGame) toggleInstallHelp(false);
     }
     nicknamePanel.hidden = inGame;
+    menuRanking.hidden = inGame;
     const finished = nextState === "lost" || nextState === "won";
     ranking.hidden = !finished;
     document.body.classList.toggle("game-finished", finished);
@@ -301,6 +327,7 @@ import {
     resetBoard();
     showState("menu", "Pronto para jogar?", "Quebre todos os blocos sem deixar a bola cair.", "Jogar");
     refreshIdentity();
+    void loadMenuLeaderboard();
   }
 
   function beginCountdown(remaining = COUNTDOWN_DURATION) {

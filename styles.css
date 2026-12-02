@@ -459,6 +459,7 @@ kbd {
 button:disabled { opacity: .68; cursor: wait; }
 
 .ranking { width: min(100%, 440px); margin-inline: auto; }
+.menu-ranking { margin-block-start: clamp(16px, 3vw, 26px); }
 .ranking ol { margin: .55rem 0 0; padding-inline-start: 1.75rem; }
 .ranking li { padding: .35rem 0; font: .9rem/1.2 var(--mono); }
 .ranking li + li { border-top: 1px solid #ddcfae; }
