@@ -37,7 +37,6 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
   const nicknameInput = document.querySelector("#nickname");
   const nicknameSubmit = document.querySelector("#nickname-submit");
   const nicknameEdit = document.querySelector("#nickname-edit");
-  const practiceEnter = document.querySelector("#practice-enter");
   const practiceExit = document.querySelector("#practice-exit");
   const identityRetry = document.querySelector("#identity-retry");
   const playerStatus = document.querySelector("#player-status");
@@ -224,8 +223,6 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
     nicknameEdit.setAttribute("aria-expanded", String(editingNickname));
     nicknameEdit.textContent = editingNickname ? "Cancelar" : "Trocar nick";
     nicknameSubmit.textContent = editingNickname ? "Salvar nick" : "Confirmar";
-    practiceEnter.hidden = practice;
-    practiceEnter.disabled = starting;
     practiceExit.hidden = !practice;
     identityRetry.hidden = practice || !identityError || identityLoading || savingNickname;
     primaryButton.disabled = !canPlay || starting || (!practice && savingNickname);
@@ -246,7 +243,7 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
       player = (await api("player")).nickname;
       if (!player && playerToken) savePlayerToken(null);
     } catch {
-      identityError = "Não foi possível conectar ao ranking. O modo treino funciona offline.";
+      identityError = "Não foi possível conectar ao ranking. Verifica tua conexão.";
     } finally {
       identityLoading = false;
       refreshIdentity();
@@ -261,8 +258,6 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
     openMenu();
     primaryButton.focus({ preventScroll: true });
   }
-
-  practiceEnter.addEventListener("click", enterPractice);
 
   nicknameEdit.addEventListener("click", () => {
     if (!player || practice || starting || savingNickname || state !== "menu") return;
@@ -290,7 +285,7 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
       return;
     }
     if (identityLoading || (!editingNickname && (player || playerToken))) {
-      playerStatus.textContent = "Aguarda confirmar a sessão ou entra no treino.";
+      playerStatus.textContent = "Aguarda a confirmação da sessão.";
       return;
     }
 
@@ -517,7 +512,6 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
     } finally {
       starting = false;
       primaryButton.disabled = !player;
-      practiceEnter.disabled = false;
       nicknameEdit.disabled = false;
       restartButton.disabled = false;
       menuButton.disabled = false;

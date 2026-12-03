@@ -460,7 +460,6 @@ kbd {
 
 .nickname-panel p:empty, .ranking p:empty, .ranking ol:empty { display: none; }
 .nickname-panel button { width: 100%; }
-#practice-enter { margin-block-start: .5rem; }
 button:disabled { opacity: .68; cursor: wait; }
 
 .ranking { width: min(100%, 440px); margin-inline: auto; }
