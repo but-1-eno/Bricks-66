@@ -7,6 +7,7 @@ export const BALL_RADIUS = 7;
 export const STEP = 1 / 120;
 export const COUNTDOWN_DURATION = 3000;
 export const PHYSICS_VERSION = 1;
+export const CAMPAIGN_VERSION = 2;
 
 const PADDLE_PLANE = PADDLE_Y - BALL_RADIUS;
 const START_SPEED = 340;
@@ -18,9 +19,10 @@ const EPSILON = 0.000001;
 const SEPARATION = 0.025;
 const POSITION_SCALE = 1024;
 const MAX_PADDLE_X = (WIDTH - PADDLE_WIDTH) * POSITION_SCALE;
-const MAX_CROSSINGS = 1024;
-const MAX_CONTACTS = 4096;
-const MAX_PLAY_SECONDS = 20 * 60;
+const REPLAY_LIMITS = {
+  1: { serves: STARTING_LIVES, crossings: 1024, contacts: 4096, seconds: 20 * 60 },
+  2: { serves: 7, crossings: 4096, contacts: 16384, seconds: 30 * 60 },
+};
 
 const PALETTE = [
   ["#7db45c", "#b3d58a", "#537f3e"],
@@ -31,24 +33,62 @@ const PALETTE = [
   ["#71a5b6", "#a0c9d3", "#4e7886"],
 ];
 
-function makeBricks() {
+const LEVEL_LAYOUTS = [
+  Array(PALETTE.length).fill("########"),
+  [
+    "#......#",
+    "##....##",
+    "###..###",
+    "###..###",
+    "##.##.##",
+    "########",
+  ],
+  [
+    "###..###",
+    "#..##..#",
+    "#.####.#",
+    "#.####.#",
+    "#..##..#",
+    "###..###",
+  ],
+  [
+    "########",
+    "##.##.##",
+    ".######.",
+    ".######.",
+    "..####..",
+    "...##...",
+  ],
+  [
+    "########",
+    "########",
+    "#.####.#",
+    "###..###",
+    "##.##.##",
+    "########",
+  ],
+];
+
+export const LEVEL_COUNT = LEVEL_LAYOUTS.length;
+
+function makeBricks(level = 1) {
   const columns = 8;
   const margin = 40;
   const gap = 10;
   const width = (WIDTH - margin * 2 - gap * (columns - 1)) / columns;
 
-  return PALETTE.flatMap((colors, row) => (
-    Array.from({ length: columns }, (_, column) => ({
+  return LEVEL_LAYOUTS[level - 1].flatMap((cells, row) => (
+    Array.from(cells).flatMap((cell, column) => cell === "#" ? [{
       x: margin + column * (width + gap),
       y: 52 + row * 32,
       width,
       height: 23,
-      colors,
-    }))
+      colors: PALETTE[row],
+    }] : [])
   ));
 }
 
-export function createBoard() {
+export function createBoard(version = 1) {
   return {
     bricks: makeBricks(),
     ball: { x: 0, y: 0, vx: 0, vy: 0 },
@@ -60,7 +100,17 @@ export function createBoard() {
     contacts: 0,
     next: null,
     passedPaddle: false,
+    ...(version === 2 ? { level: 1, levelDuration: 0, levelBonus: null } : {}),
   };
+}
+
+export function nextLevel(board) {
+  if (board.outcome !== "levelComplete") return;
+  board.level += 1;
+  board.bricks = makeBricks(board.level);
+  board.levelDuration = 0;
+  board.levelBonus = null;
+  board.outcome = "ready";
 }
 
 export function paddleSample(x) {
@@ -164,6 +214,11 @@ function scheduleContact(board) {
 function resolveContact(board, readPaddle) {
   const contact = board.next;
   const { ball } = board;
+  if (board.level !== undefined) {
+    // Add each complete contact once regardless of how many rendering ticks it spans.
+    board.duration += contact.time;
+    board.levelDuration += contact.time;
+  }
 
   if (contact.kind === "drain") {
     board.lives -= 1;
@@ -194,12 +249,25 @@ function resolveContact(board, readPaddle) {
     board.bricks.splice(contact.index, 1);
     board.score += POINTS_PER_BRICK;
     if (board.bricks.length === 0) {
-      board.outcome = "won";
+      completeLevel(board);
       return;
     }
   }
 
   scheduleContact(board);
+}
+
+function completeLevel(board) {
+  if (board.level === undefined) {
+    board.outcome = "won";
+    return;
+  }
+
+  const time = Math.max(0, 600 - 5 * Math.floor(board.levelDuration));
+  const lives = 200 * board.lives;
+  board.levelBonus = { time, lives };
+  board.score += time + lives;
+  board.outcome = board.level < LEVEL_COUNT ? "levelComplete" : "won";
 }
 
 function moveToElapsed(board, elapsed) {
@@ -208,7 +276,10 @@ function moveToElapsed(board, elapsed) {
   contact.elapsed = elapsed;
   board.ball.x = contact.x + board.ball.vx * elapsed;
   board.ball.y = contact.y + board.ball.vy * elapsed;
-  board.duration += delta;
+  if (board.level === undefined) {
+    // Preserve the original replay's accumulation for v1.
+    board.duration += delta;
+  }
   return delta;
 }
 
@@ -225,25 +296,28 @@ export function advance(board, duration, readPaddle) {
   }
 }
 
-export function verifyReplay(serves) {
-  if (!Array.isArray(serves) || serves.length < 1 || serves.length > STARTING_LIVES) return null;
+export function verifyReplay(serves, version = 1) {
+  if (version !== 1 && version !== 2) return null;
+  const limits = REPLAY_LIMITS[version];
+  if (!Array.isArray(serves) || serves.length < 1 || serves.length > limits.serves) return null;
   let crossings = 0;
   for (const samples of serves) {
     if (!Array.isArray(samples) || samples.length < 1) return null;
     crossings += samples.length - 1;
-    if (crossings > MAX_CROSSINGS || !samples.every(validSample)) return null;
+    if (crossings > limits.crossings || !samples.every(validSample)) return null;
   }
 
-  const board = createBoard();
+  const board = createBoard(version);
   for (const samples of serves) {
+    if (board.outcome === "levelComplete") nextLevel(board);
     if (board.outcome !== "ready") return null;
     launch(board, samples[0]);
     let index = 1;
 
     while (board.outcome === "playing") {
-      if (board.contacts >= MAX_CONTACTS ||
+      if (board.contacts >= limits.contacts ||
           !Number.isFinite(board.next.time) ||
-          board.duration + board.next.time > MAX_PLAY_SECONDS) return null;
+          board.duration + board.next.time > limits.seconds) return null;
 
       if (board.next.kind === "paddle" && index >= samples.length) return null;
       moveToElapsed(board, board.next.time);

@@ -1,6 +1,7 @@
 import {
-  advance, BALL_RADIUS, COUNTDOWN_DURATION, createBoard, dockBall, HEIGHT, launch,
-  paddleSample, PADDLE_HEIGHT, PADDLE_WIDTH, PADDLE_Y, PHYSICS_VERSION, STEP, WIDTH,
+  advance, BALL_RADIUS, CAMPAIGN_VERSION as PHYSICS_VERSION, COUNTDOWN_DURATION, createBoard,
+  dockBall, HEIGHT, launch, LEVEL_COUNT, nextLevel, paddleSample, PADDLE_HEIGHT, PADDLE_WIDTH,
+  PADDLE_Y, STEP, WIDTH,
 } from "./engine.mjs";
 import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./telemetry-client.mjs";
 
@@ -14,6 +15,7 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
   const touchExtension = document.querySelector("#touch-extension");
   const portraitMode = window.matchMedia("(orientation: portrait)");
   const context = canvas.getContext("2d");
+  const levelOutput = document.querySelector("#level");
   const scoreOutput = document.querySelector("#score");
   const livesOutput = document.querySelector("#lives");
   const lifeLights = document.querySelectorAll(".life-lights i");
@@ -62,7 +64,7 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
   const paddle = { x: 0 };
   const movementKeys = new Set();
   let activePointer = null;
-  let board = createBoard();
+  let board = createBoard(PHYSICS_VERSION);
   let player = null;
   let playerToken = loadPlayerToken();
   let match = null;
@@ -309,6 +311,7 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
   rankingRetry.addEventListener("click", submitResult);
 
   function updateReadouts() {
+    levelOutput.textContent = `${board.level}/${LEVEL_COUNT}`;
     scoreOutput.textContent = String(board.score).padStart(4, "0");
     livesOutput.textContent = String(board.lives);
     lifeLights.forEach((light, index) => light.classList.toggle("spent", index >= board.lives));
@@ -357,7 +360,7 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
 
   function resetBoard() {
     releasePointer();
-    board = createBoard();
+    board = createBoard(PHYSICS_VERSION);
     pausedState = null;
     countdownDeadline = 0;
     countdownRemaining = 0;
@@ -370,7 +373,7 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
     match = null;
     telemetry.discardMatch();
     resetBoard();
-    showState("menu", "Pronto para jogar?", "Quebre todos os blocos sem deixar a bola cair.", "Jogar");
+    showState("menu", "Pronto para jogar?", "Quebre os blocos das cinco fases.", "Jogar");
     refreshIdentity();
     void loadMenuLeaderboard();
   }
@@ -457,6 +460,12 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
       case "ready":
         beginCountdown();
         break;
+      case "levelComplete":
+        nextLevel(board);
+        placeBall();
+        updateReadouts();
+        beginCountdown();
+        break;
       case "countdown":
       case "playing":
         pause();
@@ -473,6 +482,11 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
         pausedState = null;
         break;
     }
+  }
+
+  function levelBonusText() {
+    const { time, lives } = board.levelBonus;
+    return `Bônus: +${time} por tempo e +${lives} por vidas.`;
   }
 
   function update(duration) {
@@ -495,12 +509,16 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
       placeBall();
       const lifeText = board.lives === 1 ? "1 vida restante." : `${board.lives} vidas restantes.`;
       showState("ready", "Prepare o próximo lançamento", lifeText, "Lançar bola");
+    } else if (board.outcome === "levelComplete") {
+      movementKeys.clear();
+      showState("levelComplete", `Fase ${board.level} concluída!`, levelBonusText(), "Próxima fase");
     } else if (board.outcome === "lost" || board.outcome === "won") {
       movementKeys.clear();
       const won = board.outcome === "won";
-      const title = won ? "Matriz limpa!" : "Fim de jogo";
+      const title = won ? "Cinco fases concluídas!" : "Fim de jogo";
+      const result = `${board.score} pontos.`;
       telemetry.finish(board.outcome, board.score);
-      showState(board.outcome, title, `${board.score} pontos.`, "Jogar de novo");
+      showState(board.outcome, title, won ? `${result} ${levelBonusText()}` : result, "Jogar de novo");
       void submitResult();
     }
   }

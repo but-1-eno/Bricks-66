@@ -26,6 +26,10 @@
 
     <div class="machine-body">
       <dl class="readouts" aria-label="Painel da partida">
+        <div class="readout">
+          <dt>Fase</dt>
+          <dd><output id="level" aria-live="off">1/5</output></dd>
+        </div>
         <div class="readout score">
           <dt>Pontuação</dt>
           <dd><output id="score" aria-live="off">0000</output></dd>
@@ -46,7 +50,7 @@
           </canvas>
           <div class="screen-message" id="screen-message">
             <p class="screen-title" id="screen-title">Pronto para jogar?</p>
-            <p class="screen-detail" id="screen-detail">Quebre todos os blocos sem deixar a bola cair.</p>
+            <p class="screen-detail" id="screen-detail">Quebre os blocos das cinco fases.</p>
           </div>
         </div>
       </section>

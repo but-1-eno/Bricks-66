@@ -304,8 +304,8 @@ kbd {
     gap: 9px;
   }
 
-  .readouts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .readout { min-height: 36px; }
+  .readouts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .readout { min-height: 36px; flex-wrap: wrap; }
   .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .control-panel { gap: 14px; }
   .vent { display: none; }
@@ -364,9 +364,12 @@ kbd {
 }
 
 .in-game .readouts {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(100%, 500px);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
 }
+
+.in-game .readout { flex-wrap: wrap; }
 
 .in-game .readout {
   min-height: 32px;
