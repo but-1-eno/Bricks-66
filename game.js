@@ -616,7 +616,13 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
     if (bounds.width <= 0) return;
     const x = (event.clientX - bounds.left) * WIDTH / bounds.width;
     const previousX = paddle.x;
-    setPaddle(x - PADDLE_WIDTH / 2);
+    if (ownsPointer(event)) {
+      const delta = x - activePointer.lastX;
+      activePointer.lastX = x;
+      setPaddle(paddle.x + delta);
+    } else {
+      setPaddle(x - PADDLE_WIDTH / 2);
+    }
     if (event.isTrusted && state === "playing" && paddle.x !== previousX) telemetry.firstCommand();
   }
 
@@ -627,8 +633,15 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
     if (target === touchExtension && (event.pointerType !== "touch" || !portraitMode.matches)) return;
     if (event.pointerType !== "mouse") {
       if (!event.isPrimary) return;
+      const bounds = canvas.getBoundingClientRect();
+      if (bounds.width <= 0) return;
       target.setPointerCapture(event.pointerId);
-      activePointer = { id: event.pointerId, target };
+      activePointer = {
+        id: event.pointerId,
+        target,
+        lastX: (event.clientX - bounds.left) * WIDTH / bounds.width,
+      };
+      return;
     }
     moveWithPointer(event);
   }
