@@ -35,10 +35,10 @@
           <dd><output id="score" aria-live="off">0000</output></dd>
         </div>
         <div class="readout">
-          <dt>Vidas</dt>
+          <dt id="lives-label">Vidas</dt>
           <dd class="life-readout">
             <output id="lives" aria-live="off">3</output>
-            <span class="life-lights" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span id="life-lights" class="life-lights" aria-hidden="true"><i></i><i></i><i></i></span>
           </dd>
         </div>
       </dl>
@@ -57,14 +57,17 @@
 
       <div class="control-panel">
         <div class="nickname-panel" id="nickname-panel">
-          <form id="nickname-form" hidden>
-            <label for="nickname">Nickname</label>
+          <form id="nickname-form">
+            <label for="nickname">Nickname ou código</label>
             <input id="nickname" name="nickname" placeholder="Teu nickname" maxlength="40" required autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="nickname-hint">
             <p id="nickname-hint">3 a 20 letras, números, hífens ou sublinhados.</p>
-            <button id="nickname-submit" class="primary" type="submit">Confirmar nickname</button>
+            <button id="nickname-submit" class="primary" type="submit">Confirmar</button>
           </form>
           <p id="player-status" role="status">Verificando nickname…</p>
           <button id="identity-retry" class="secondary" type="button" hidden>Tentar novamente</button>
+          <button id="nickname-edit" class="secondary" type="button" aria-controls="nickname-form" aria-expanded="false" hidden>Trocar nick</button>
+          <button id="practice-enter" class="secondary" type="button">Treino · agenor</button>
+          <button id="practice-exit" class="secondary" type="button" hidden>Sair do treino</button>
         </div>
         <div class="controls" aria-label="Ações da partida">
           <button id="primary" class="primary" type="button" hidden>Jogar</button>
@@ -110,6 +113,7 @@
       <ol id="menu-ranking-list"></ol>
       <button id="menu-ranking-retry" class="secondary" type="button" hidden>Tentar carregar o ranking novamente</button>
     </section>
+    <a class="project-link" href="https://github.com/but-1-eno/Bricks-66">Código no GitHub</a>
 
     <p id="announcement" class="sr-only" role="status" aria-live="polite"></p>
   </main>

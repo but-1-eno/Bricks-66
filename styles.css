@@ -116,7 +116,7 @@ h1 span {
   font-variant-numeric: tabular-nums;
 }
 
-.life-readout, .life-lights {
+.life-readout, .life-lights:not([hidden]) {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -346,6 +346,7 @@ kbd {
 .in-game .machine-header,
 .in-game .instructions,
 .in-game .install-panel,
+.in-game .project-link,
 .in-game .vent {
   display: none;
 }
@@ -459,10 +460,23 @@ kbd {
 
 .nickname-panel p:empty, .ranking p:empty, .ranking ol:empty { display: none; }
 .nickname-panel button { width: 100%; }
+#practice-enter { margin-block-start: .5rem; }
 button:disabled { opacity: .68; cursor: wait; }
 
 .ranking { width: min(100%, 440px); margin-inline: auto; }
 .menu-ranking { margin-block-start: clamp(16px, 3vw, 26px); }
+.project-link {
+  display: block;
+  width: fit-content;
+  margin: 18px auto 0;
+  padding: 6px;
+  color: var(--muted);
+  font: 700 .75rem/1.3 var(--mono);
+}
+.project-link:focus-visible {
+  outline: 3px solid #315664;
+  outline-offset: 3px;
+}
 .ranking ol { margin: .55rem 0 0; padding-inline-start: 1.75rem; }
 .ranking li { padding: .35rem 0; font: .9rem/1.2 var(--mono); }
 .ranking li + li { border-top: 1px solid #ddcfae; }

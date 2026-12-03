@@ -88,7 +88,7 @@ function makeBricks(level = 1) {
   ));
 }
 
-export function createBoard(version = 1) {
+export function createBoard(version = 1, { practice = false } = {}) {
   return {
     bricks: makeBricks(),
     ball: { x: 0, y: 0, vx: 0, vy: 0 },
@@ -101,6 +101,7 @@ export function createBoard(version = 1) {
     next: null,
     passedPaddle: false,
     ...(version === 2 ? { level: 1, levelDuration: 0, levelBonus: null } : {}),
+    ...(practice ? { practice: true } : {}),
   };
 }
 
@@ -221,7 +222,7 @@ function resolveContact(board, readPaddle) {
   }
 
   if (contact.kind === "drain") {
-    board.lives -= 1;
+    if (!board.practice) board.lives -= 1;
     board.outcome = board.lives ? "ready" : "lost";
     return;
   }

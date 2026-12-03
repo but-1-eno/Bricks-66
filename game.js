@@ -17,7 +17,9 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
   const context = canvas.getContext("2d");
   const levelOutput = document.querySelector("#level");
   const scoreOutput = document.querySelector("#score");
+  const livesLabel = document.querySelector("#lives-label");
   const livesOutput = document.querySelector("#lives");
+  const lifeLightsGroup = document.querySelector("#life-lights");
   const lifeLights = document.querySelectorAll(".life-lights i");
   const primaryButton = document.querySelector("#primary");
   const restartButton = document.querySelector("#restart");
@@ -34,6 +36,9 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
   const nicknameForm = document.querySelector("#nickname-form");
   const nicknameInput = document.querySelector("#nickname");
   const nicknameSubmit = document.querySelector("#nickname-submit");
+  const nicknameEdit = document.querySelector("#nickname-edit");
+  const practiceEnter = document.querySelector("#practice-enter");
+  const practiceExit = document.querySelector("#practice-exit");
   const identityRetry = document.querySelector("#identity-retry");
   const playerStatus = document.querySelector("#player-status");
   const ranking = document.querySelector("#ranking");
@@ -67,6 +72,11 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
   let board = createBoard(PHYSICS_VERSION);
   let player = null;
   let playerToken = loadPlayerToken();
+  let practice = false;
+  let editingNickname = false;
+  let identityLoading = false;
+  let identityError = "";
+  let savingNickname = false;
   let match = null;
   let starting = false;
   let state = "menu";
@@ -207,43 +217,114 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
   }
 
   function refreshIdentity() {
-    nicknameForm.hidden = Boolean(player);
-    primaryButton.disabled = !player || starting;
+    const canPlay = practice || Boolean(player);
+    nicknameForm.hidden = practice || Boolean(player && !editingNickname);
+    nicknameEdit.hidden = practice || !player;
+    nicknameEdit.disabled = starting || savingNickname;
+    nicknameEdit.setAttribute("aria-expanded", String(editingNickname));
+    nicknameEdit.textContent = editingNickname ? "Cancelar" : "Trocar nick";
+    nicknameSubmit.textContent = editingNickname ? "Salvar nick" : "Confirmar";
+    practiceEnter.hidden = practice;
+    practiceEnter.disabled = starting;
+    practiceExit.hidden = !practice;
+    identityRetry.hidden = practice || !identityError || identityLoading || savingNickname;
+    primaryButton.disabled = !canPlay || starting || (!practice && savingNickname);
     if (state === "menu") {
-      primaryButton.hidden = !player;
-      playerStatus.textContent = player ? `Jogando como ${player}.` : "";
+      primaryButton.hidden = !canPlay;
+      if (practice) playerStatus.textContent = "Modo treino. Vidas ilimitadas, sem ranking.";
+      else if (identityLoading || savingNickname) playerStatus.textContent = "Verificando nickname…";
+      else playerStatus.textContent = player ? `Jogando como ${player}.` : identityError;
     }
   }
 
   async function loadIdentity() {
-    nicknameForm.hidden = true;
-    identityRetry.hidden = true;
-    playerStatus.textContent = "Verificando nickname…";
+    if (practice || identityLoading || savingNickname) return;
+    identityLoading = true;
+    identityError = "";
+    refreshIdentity();
     try {
       player = (await api("player")).nickname;
       if (!player && playerToken) savePlayerToken(null);
-      refreshIdentity();
     } catch {
-      playerStatus.textContent = "Não foi possível conectar. Verifique tua conexão.";
-      identityRetry.hidden = false;
+      identityError = "Não foi possível conectar ao ranking. O modo treino funciona offline.";
+    } finally {
+      identityLoading = false;
+      refreshIdentity();
     }
   }
 
+  function enterPractice() {
+    if (state !== "menu" || practice || starting) return;
+    practice = true;
+    editingNickname = false;
+    nicknameInput.value = "";
+    openMenu();
+    primaryButton.focus({ preventScroll: true });
+  }
+
+  practiceEnter.addEventListener("click", enterPractice);
+
+  nicknameEdit.addEventListener("click", () => {
+    if (!player || practice || starting || savingNickname || state !== "menu") return;
+    editingNickname = !editingNickname;
+    nicknameInput.value = editingNickname ? player : "";
+    refreshIdentity();
+    if (editingNickname) nicknameInput.focus();
+  });
+
+  practiceExit.addEventListener("click", () => {
+    if (!practice || state !== "menu") return;
+    practice = false;
+    openMenu();
+    if (identityError) void loadIdentity();
+    if (player) primaryButton.focus({ preventScroll: true });
+    else nicknameInput.focus();
+  });
+
   nicknameForm.addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (practice || state !== "menu" || starting || savingNickname) return;
+    const nickname = nicknameInput.value;
+    if (nickname.normalize("NFKC").trim().toLowerCase() === "agenor") {
+      enterPractice();
+      return;
+    }
+    if (identityLoading || (!editingNickname && (player || playerToken))) {
+      playerStatus.textContent = "Aguarda confirmar a sessão ou entra no treino.";
+      return;
+    }
+
+    savingNickname = true;
     nicknameSubmit.disabled = true;
-    playerStatus.textContent = "Verificando nickname…";
+    refreshIdentity();
+    let nicknameError = "";
     try {
-      const data = await api("players", { nickname: nicknameInput.value });
+      const path = editingNickname ? "player/nickname" : "players";
+      const data = await api(path, { nickname });
       player = data.nickname;
       if (data.token) savePlayerToken(data.token);
-      refreshIdentity();
-      primaryButton.focus({ preventScroll: true });
+      editingNickname = false;
+      nicknameInput.value = "";
+      identityError = "";
     } catch (error) {
-      playerStatus.textContent = error.status ? error.message : "Sem conexão com o ranking. Tenta de novo.";
-      nicknameInput.focus();
+      nicknameError = error.status ? error.message : "Sem conexão com o ranking. Tenta de novo.";
+      if (error.status === 401) {
+        player = null;
+        editingNickname = false;
+        savePlayerToken(null);
+      }
     } finally {
+      savingNickname = false;
       nicknameSubmit.disabled = false;
+      refreshIdentity();
+    }
+    if (practice) return;
+    if (nicknameError) {
+      playerStatus.textContent = nicknameError;
+      nicknameInput.focus();
+    } else {
+      void loadMenuLeaderboard();
+      primaryButton.focus({ preventScroll: true });
     }
   });
   identityRetry.addEventListener("click", loadIdentity);
@@ -262,16 +343,17 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
   }
 
   async function loadMenuLeaderboard() {
+    if (practice) return;
     const requestId = ++menuRankingRequest;
     menuRankingRetry.hidden = true;
     menuRankingStatus.textContent = "Carregando o ranking…";
     try {
       const { leaderboard } = await api("leaderboard");
-      if (requestId !== menuRankingRequest || state !== "menu") return;
+      if (requestId !== menuRankingRequest || state !== "menu" || practice) return;
       showLeaderboard(menuRankingList, leaderboard);
       menuRankingStatus.textContent = leaderboard.length ? "" : "Ainda não há pontuações.";
     } catch {
-      if (requestId !== menuRankingRequest || state !== "menu") return;
+      if (requestId !== menuRankingRequest || state !== "menu" || practice) return;
       menuRankingList.replaceChildren();
       menuRankingStatus.textContent = "Não foi possível carregar o ranking.";
       menuRankingRetry.hidden = false;
@@ -282,7 +364,7 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
 
   async function submitResult() {
     const finishedMatch = match;
-    if (!finishedMatch || finishedMatch.submitting) return;
+    if (practice || !finishedMatch || finishedMatch.submitting) return;
     finishedMatch.submitting = true;
     rankingRetry.hidden = true;
     rankingStatus.textContent = "Atualizando o ranking…";
@@ -313,13 +395,17 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
   function updateReadouts() {
     levelOutput.textContent = `${board.level}/${LEVEL_COUNT}`;
     scoreOutput.textContent = String(board.score).padStart(4, "0");
-    livesOutput.textContent = String(board.lives);
+    livesLabel.textContent = practice ? "Vidas · Treino" : "Vidas";
+    livesOutput.textContent = practice ? "∞" : String(board.lives);
+    lifeLightsGroup.hidden = practice;
     lifeLights.forEach((light, index) => light.classList.toggle("spent", index >= board.lives));
   }
 
   function showState(nextState, title, detail, action) {
-    if (nextState !== "playing") telemetry.stopPlay();
-    if (nextState !== "lost" && nextState !== "won") telemetry.resultVisibility(false);
+    if (!practice) {
+      if (nextState !== "playing") telemetry.stopPlay();
+      if (nextState !== "lost" && nextState !== "won") telemetry.resultVisibility(false);
+    }
     const wasInGame = state !== "menu";
     state = nextState;
     if (!canMovePaddle()) releasePointer();
@@ -331,10 +417,10 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
       if (inGame) toggleInstallHelp(false);
     }
     nicknamePanel.hidden = inGame;
-    menuRanking.hidden = inGame;
+    menuRanking.hidden = inGame || practice;
     const finished = nextState === "lost" || nextState === "won";
-    resultScoreDisplayed = finished;
-    ranking.hidden = !finished;
+    resultScoreDisplayed = finished && !practice;
+    ranking.hidden = !resultScoreDisplayed;
     document.body.classList.toggle("game-finished", finished);
     if (inGame) primaryButton.hidden = false;
     screenMessage.hidden = nextState === "playing";
@@ -360,7 +446,7 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
 
   function resetBoard() {
     releasePointer();
-    board = createBoard(PHYSICS_VERSION);
+    board = createBoard(PHYSICS_VERSION, { practice });
     pausedState = null;
     countdownDeadline = 0;
     countdownRemaining = 0;
@@ -371,7 +457,7 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
 
   function openMenu() {
     match = null;
-    telemetry.discardMatch();
+    if (!practice) telemetry.discardMatch();
     resetBoard();
     showState("menu", "Pronto para jogar?", "Quebre os blocos das cinco fases.", "Jogar");
     refreshIdentity();
@@ -390,11 +476,17 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
   }
 
   async function newGame(resultAction) {
-    if (!player || starting) return;
+    if (practice) {
+      resetBoard();
+      beginCountdown();
+      return;
+    }
+    if (!player || starting || savingNickname) return;
     if (resultAction) recordResultAction(resultAction);
     starting = true;
+    editingNickname = false;
+    refreshIdentity();
     playerStatus.textContent = "Preparando a partida…";
-    primaryButton.disabled = true;
     restartButton.disabled = true;
     menuButton.disabled = true;
 
@@ -425,6 +517,8 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
     } finally {
       starting = false;
       primaryButton.disabled = !player;
+      practiceEnter.disabled = false;
+      nicknameEdit.disabled = false;
       restartButton.disabled = false;
       menuButton.disabled = false;
     }
@@ -432,11 +526,11 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
 
   function serve() {
     const sample = paddleSample(paddle.x);
-    match.serves.push([sample]);
+    if (match) match.serves.push([sample]);
     launch(board, sample);
     accumulated = 0;
     showState("playing", "", "", "Pausar");
-    if (!document.hidden && document.hasFocus()) telemetry.play();
+    if (!practice && !document.hidden && document.hasFocus()) telemetry.play();
   }
 
   function pause() {
@@ -477,7 +571,7 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
           else serve();
         } else {
           showState("playing", "", "", "Pausar");
-          if (!document.hidden && document.hasFocus()) telemetry.play();
+          if (!practice && !document.hidden && document.hasFocus()) telemetry.play();
         }
         pausedState = null;
         break;
@@ -500,14 +594,15 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
     const oldScore = board.score;
     advance(board, duration, () => {
       const sample = paddleSample(paddle.x);
-      match.serves.at(-1).push(sample);
+      if (match) match.serves.at(-1).push(sample);
       return sample;
     });
     if (board.score !== oldScore || board.outcome !== "playing") updateReadouts();
 
     if (board.outcome === "ready") {
       placeBall();
-      const lifeText = board.lives === 1 ? "1 vida restante." : `${board.lives} vidas restantes.`;
+      const remaining = board.lives === 1 ? "1 vida restante." : `${board.lives} vidas restantes.`;
+      const lifeText = practice ? "Modo treino. Vidas ilimitadas." : remaining;
       showState("ready", "Prepare o próximo lançamento", lifeText, "Lançar bola");
     } else if (board.outcome === "levelComplete") {
       movementKeys.clear();
@@ -517,9 +612,9 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
       const won = board.outcome === "won";
       const title = won ? "Cinco fases concluídas!" : "Fim de jogo";
       const result = `${board.score} pontos.`;
-      telemetry.finish(board.outcome, board.score);
+      if (!practice) telemetry.finish(board.outcome, board.score);
       showState(board.outcome, title, won ? `${result} ${levelBonusText()}` : result, "Jogar de novo");
-      void submitResult();
+      if (!practice) void submitResult();
     }
   }
 
@@ -612,13 +707,13 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
   }
 
   function updateResultVisibility() {
-    if (!telemetry.pendingResult()) return;
+    if (practice || !telemetry.pendingResult()) return;
     const { visible, hidden } = resultVisibility();
     telemetry.resultVisibility(visible, hidden);
   }
 
   function recordResultAction(action) {
-    if (!telemetry.pendingResult()) return;
+    if (practice || !telemetry.pendingResult()) return;
     const { visible, hidden } = resultVisibility();
     if (visible) telemetry.resultAction(action);
     else telemetry.resultVisibility(false, hidden);
@@ -641,7 +736,7 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
     } else {
       setPaddle(x - PADDLE_WIDTH / 2);
     }
-    if (event.isTrusted && state === "playing" && paddle.x !== previousX) telemetry.firstCommand();
+    if (!practice && event.isTrusted && state === "playing" && paddle.x !== previousX) telemetry.firstCommand();
   }
 
   function startDrag(event) {
@@ -704,7 +799,7 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
     if (["ArrowLeft", "ArrowRight", "KeyA", "KeyD"].includes(code)) {
       if (canMovePaddle()) {
         event.preventDefault();
-        if (event.isTrusted && state === "playing" && !event.repeat && !movementKeys.has(code)) {
+        if (!practice && event.isTrusted && state === "playing" && !event.repeat && !movementKeys.has(code)) {
           telemetry.firstCommand();
         }
         movementKeys.add(code);
@@ -726,7 +821,7 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
   function suspend() {
     movementKeys.clear();
     releasePointer();
-    telemetry.resultVisibility(false, true);
+    if (!practice) telemetry.resultVisibility(false, true);
     pause();
   }
 
@@ -737,9 +832,11 @@ import { createTelemetry, telemetryEndpoint, TELEMETRY_PREFERENCE } from "./tele
   primaryButton.addEventListener("click", primaryAction);
   restartButton.addEventListener("click", () => newGame("restart"));
   menuButton.addEventListener("click", () => {
-    recordResultAction("menu");
-    telemetry.resultVisibility(false);
-    if (state !== "menu" && state !== "won" && state !== "lost") telemetry.finish("abandoned");
+    if (!practice) {
+      recordResultAction("menu");
+      telemetry.resultVisibility(false);
+      if (state !== "menu" && state !== "won" && state !== "lost") telemetry.finish("abandoned");
+    }
     openMenu();
     primaryButton.focus({ preventScroll: true });
   });
